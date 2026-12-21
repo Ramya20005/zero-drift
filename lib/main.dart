@@ -13,6 +13,7 @@ import 'features/onboarding/auth_entry_screens.dart';
 import 'features/common/live_ai_hud.dart';
 import 'features/emergency/emergency_sandbox_screen.dart';
 import 'features/lock/step_up_lock_overlay.dart';
+import 'features/onboarding/onboarding_wizard_screen.dart';
 import 'features/shield/shield_dashboard_screen.dart';
 import 'features/viva_lab/viva_lab_screen.dart';
 import 'features/workspace/protected_workspace_screen.dart';
@@ -77,8 +78,12 @@ class _AegisRootRouter extends StatelessWidget {
     }
 
     Widget activeScreen;
-    if (guard.state == SessionState.unenrolled) {
+    if (!guard.hasLocalAccount) {
       activeScreen = const WelcomeScreen();
+    } else if (!guard.isLocalAccountAuthenticated) {
+      activeScreen = LoginScreen(initialEmail: guard.localAccountEmail ?? '');
+    } else if (guard.state == SessionState.unenrolled) {
+      activeScreen = const OnboardingWizardScreen();
     } else if (guard.isEmergencyMode) {
       activeScreen = const EmergencySandboxScreen();
     } else {
@@ -88,7 +93,11 @@ class _AegisRootRouter extends StatelessWidget {
     return AegisTelemetryScope(
       collector: guard.telemetryCollector,
       child: Stack(
-        children: [activeScreen, if (guard.isLocked) const StepUpLockOverlay()],
+        children: [
+          activeScreen,
+          if (guard.isLocalAccountAuthenticated && guard.isLocked)
+            const StepUpLockOverlay(),
+        ],
       ),
     );
   }
@@ -162,6 +171,11 @@ class _HomeShellState extends State<_HomeShell> {
             tooltip: 'Lock Session',
             icon: const Icon(Icons.lock_outline),
             onPressed: () => context.read<SessionGuard>().lockManually(),
+          ),
+          IconButton(
+            tooltip: 'Log out',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: () => context.read<SessionGuard>().logoutLocalAccount(),
           ),
         ],
       ),

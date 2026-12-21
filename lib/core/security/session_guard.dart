@@ -69,6 +69,8 @@ enum PinCheckOutcome {
   cooldownActive,
 }
 
+enum LocalAccountLoginResult { success, invalidCredentials, temporarilyLocked }
+
 /// Central security state machine & Zero-Drift continuous authentication controller.
 class SessionGuard extends ChangeNotifier {
   static const double ownerTrustThreshold = 70.0;
@@ -101,6 +103,12 @@ class SessionGuard extends ChangeNotifier {
   BehavioralFeatureVector? _lastRealVector;
 
   bool _isInitialized = false;
+  bool _hasLocalAccount = false;
+  bool _isLocalAccountAuthenticated = false;
+  String? _localAccountName;
+  String? _localAccountEmail;
+  int _localLoginFailedAttempts = 0;
+  DateTime? _localLoginCooldownUntil;
   bool _enableNativeBridge = true;
   bool _biometricsEnabled = false;
   bool _nativeShieldEnabled = false;
@@ -136,6 +144,10 @@ class SessionGuard extends ChangeNotifier {
 
   // Getters
   bool get isInitialized => _isInitialized;
+  bool get hasLocalAccount => _hasLocalAccount;
+  bool get isLocalAccountAuthenticated => _isLocalAccountAuthenticated;
+  String? get localAccountName => _localAccountName;
+  String? get localAccountEmail => _localAccountEmail;
   SessionState get state => _state;
   TrustInferenceResult get lastInference => _lastInference;
   double get trustScore => _lastInference.smoothedScorePercent;
@@ -146,8 +158,10 @@ class SessionGuard extends ChangeNotifier {
       _state == SessionState.trustedGuestMode ||
       _state == SessionState.emergencyMode ||
       _state == SessionState.stepUpLocked;
-  bool get isVaultAccessible => trustScore >= vaultGateThreshold && _state == SessionState.ownerActive;
-  bool get shouldMaskSensitiveData => trustScore < ownerTrustThreshold || _state != SessionState.ownerActive;
+  bool get isVaultAccessible =>
+      trustScore >= vaultGateThreshold && _state == SessionState.ownerActive;
+  bool get shouldMaskSensitiveData =>
+      trustScore < ownerTrustThreshold || _state != SessionState.ownerActive;
   bool get biometricsEnabled => _biometricsEnabled;
   bool get nativeShieldEnabled => _nativeShieldEnabled;
   int get guestDurationMinutes => _guestDurationMinutes;
@@ -163,7 +177,8 @@ class SessionGuard extends ChangeNotifier {
   PermissionHealth get permissionHealth => _permissionHealth;
   EmergencyMedicalProfile get medicalProfile => _medicalProfile;
   List<InstalledAppInfo> get installedApps => List.unmodifiable(_installedApps);
-  Map<String, GuardedAppRule> get guardedRules => Map.unmodifiable(_guardedRules);
+  Map<String, GuardedAppRule> get guardedRules =>
+      Map.unmodifiable(_guardedRules);
   List<AuditLogEntry> get auditLogs => List.unmodifiable(_auditLogs);
   List<ProtectedNote> get notes => List.unmodifiable(_notes);
   List<VaultSecretItem> get vaultSecrets => List.unmodifiable(_vaultSecrets);
@@ -192,6 +207,12 @@ class SessionGuard extends ChangeNotifier {
     _failedAttempts = await secureStorage.getFailedAttempts();
     _cooldownUntil = await secureStorage.getCooldownUntil();
     _medicalProfile = await secureStorage.loadMedicalProfile();
+    _hasLocalAccount = await secureStorage.hasLocalAccount();
+    if (_hasLocalAccount) {
+      _localAccountEmail = await secureStorage.getLocalAccountEmail();
+    }
+    _localLoginFailedAttempts = await secureStorage.getLocalLoginAttempts();
+    _localLoginCooldownUntil = await secureStorage.getLocalLoginCooldownUntil();
     if (cooldownRemainingSeconds > 0) {
       _startCooldownTimer();
     }
@@ -234,6 +255,71 @@ class SessionGuard extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<bool> createLocalAccount({
+    required String displayName,
+    required String email,
+    required String password,
+  }) async {
+    final created = await secureStorage.createLocalAccount(
+      displayName: displayName,
+      email: email,
+      password: password,
+    );
+    if (!created) return false;
+
+    _hasLocalAccount = true;
+    _localAccountName = displayName.trim();
+    _localAccountEmail = email.trim().toLowerCase();
+    notifyListeners();
+    return true;
+  }
+
+  Future<LocalAccountLoginResult> loginLocalAccount({
+    required String email,
+    required String password,
+  }) async {
+    final now = DateTime.now();
+    if (_localLoginCooldownUntil != null &&
+        now.isBefore(_localLoginCooldownUntil!)) {
+      return LocalAccountLoginResult.temporarilyLocked;
+    }
+
+    final valid = await secureStorage.verifyLocalAccount(
+      email: email,
+      password: password,
+    );
+    if (!valid) {
+      _localLoginFailedAttempts++;
+      if (_localLoginFailedAttempts >= 5) {
+        _localLoginFailedAttempts = 0;
+        _localLoginCooldownUntil = now.add(const Duration(seconds: 30));
+        await secureStorage.setLocalLoginAttempts(_localLoginFailedAttempts);
+        await secureStorage.setLocalLoginCooldownUntil(
+          _localLoginCooldownUntil,
+        );
+        return LocalAccountLoginResult.temporarilyLocked;
+      }
+      await secureStorage.setLocalLoginAttempts(_localLoginFailedAttempts);
+      return LocalAccountLoginResult.invalidCredentials;
+    }
+
+    _localLoginFailedAttempts = 0;
+    _localLoginCooldownUntil = null;
+    _localAccountName = await secureStorage.getLocalAccountName();
+    _localAccountEmail = email.trim().toLowerCase();
+    _isLocalAccountAuthenticated = true;
+    await secureStorage.setLocalLoginAttempts(0);
+    await secureStorage.setLocalLoginCooldownUntil(null);
+    notifyListeners();
+    return LocalAccountLoginResult.success;
+  }
+
+  void logoutLocalAccount() {
+    if (!_isLocalAccountAuthenticated) return;
+    _isLocalAccountAuthenticated = false;
+    notifyListeners();
+  }
+
   Future<void> refreshWorkspaceData() async {
     _auditLogs = await database.getAuditLogs();
     _notes = await database.getNotes();
@@ -248,7 +334,8 @@ class SessionGuard extends ChangeNotifier {
     _installedApps = await nativeBridge.getInstalledApps();
     if (_guardedRules.isEmpty && _installedApps.isNotEmpty) {
       for (final app in _installedApps) {
-        final isFinanceOrSocial = app.category == 'Finance/UPI' || app.category == 'Social';
+        final isFinanceOrSocial =
+            app.category == 'Finance/UPI' || app.category == 'Social';
         final isEmergency = app.category == 'Emergency';
         final rule = GuardedAppRule(
           packageName: app.packageName,
@@ -300,13 +387,15 @@ class SessionGuard extends ChangeNotifier {
       mlEngine.resetEma(88.0);
     }
 
-    await database.saveOwnerProfile(OwnerBehavioralProfile(
-      centroid: mlEngine.ownerCentroid,
-      stdDev: mlEngine.ownerStdDev,
-      sampleCount: calibrationWindows.length,
-      continualUpdates: mlEngine.continualUpdatesCount,
-      calibrationMode: calibrationMode,
-    ));
+    await database.saveOwnerProfile(
+      OwnerBehavioralProfile(
+        centroid: mlEngine.ownerCentroid,
+        stdDev: mlEngine.ownerStdDev,
+        sampleCount: calibrationWindows.length,
+        continualUpdates: mlEngine.continualUpdatesCount,
+        calibrationMode: calibrationMode,
+      ),
+    );
 
     _state = SessionState.ownerActive;
     _driftWarningCount = 0;
@@ -342,7 +431,8 @@ class SessionGuard extends ChangeNotifier {
     }
 
     // In Emergency or Trusted Guest modes, anomaly lockouts & continual learning are paused.
-    if (_state == SessionState.emergencyMode || _state == SessionState.trustedGuestMode) {
+    if (_state == SessionState.emergencyMode ||
+        _state == SessionState.trustedGuestMode) {
       final res = mlEngine.evaluate(vector, updateEma: false);
       _lastInference = res;
       notifyListeners();
@@ -366,7 +456,8 @@ class SessionGuard extends ChangeNotifier {
       _lastSuspiciousVector = vector;
       if (_driftWarningCount > maxDriftBufferWindows) {
         _triggerStepUpLock(
-          reason: 'Sustained drift below threshold (${score.toStringAsFixed(1)}%)',
+          reason:
+              'Sustained drift below threshold (${score.toStringAsFixed(1)}%)',
         );
       } else {
         _state = SessionState.driftWarning;
@@ -399,7 +490,10 @@ class SessionGuard extends ChangeNotifier {
   }
 
   /// Validates PIN / Emergency Code / Trusted Key on the Step-Up Lock screen.
-  Future<PinCheckOutcome> submitLockScreenCode(String code, {int? overrideGuestMinutes}) async {
+  Future<PinCheckOutcome> submitLockScreenCode(
+    String code, {
+    int? overrideGuestMinutes,
+  }) async {
     if (cooldownRemainingSeconds > 0) {
       return PinCheckOutcome.cooldownActive;
     }
@@ -415,7 +509,9 @@ class SessionGuard extends ChangeNotifier {
     }
 
     if (await secureStorage.verifyTrustedKey(code)) {
-      await enterTrustedGuestMode(durationMinutes: overrideGuestMinutes ?? _guestDurationMinutes);
+      await enterTrustedGuestMode(
+        durationMinutes: overrideGuestMinutes ?? _guestDurationMinutes,
+      );
       return PinCheckOutcome.enteredTrustedGuest;
     }
 
@@ -423,7 +519,9 @@ class SessionGuard extends ChangeNotifier {
     _failedAttempts++;
     await secureStorage.setFailedAttempts(_failedAttempts);
     if (_failedAttempts >= maxFailedAttempts) {
-      _cooldownUntil = DateTime.now().add(const Duration(seconds: cooldownDurationSeconds));
+      _cooldownUntil = DateTime.now().add(
+        const Duration(seconds: cooldownDurationSeconds),
+      );
       await secureStorage.setCooldownUntil(_cooldownUntil);
       _startCooldownTimer();
       await _logEvent(
@@ -448,8 +546,12 @@ class SessionGuard extends ChangeNotifier {
     if (!_biometricsEnabled || cooldownRemainingSeconds > 0) return false;
     try {
       final didAuth = await _localAuth.authenticate(
-        localizedReason: 'Verify owner identity to unlock AegisPulse and adapt behavioral drift',
-        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+        localizedReason:
+            'Verify owner identity to unlock AegisPulse and adapt behavioral drift',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
       );
       if (didAuth) {
         await _unlockAsVerifiedOwner(method: 'Device Biometric');
@@ -489,7 +591,11 @@ class SessionGuard extends ChangeNotifier {
     );
 
     await nativeBridge.dismissOverlayLock();
-    await _logEvent('OWNER_VERIFIED', 'Unlocked via $method (Drift Adapted)', 88.0);
+    await _logEvent(
+      'OWNER_VERIFIED',
+      'Unlocked via $method (Drift Adapted)',
+      88.0,
+    );
     await _syncNativeBridge();
     notifyListeners();
   }
@@ -501,7 +607,11 @@ class SessionGuard extends ChangeNotifier {
     _cooldownUntil = null;
     _state = SessionState.emergencyMode;
     await nativeBridge.dismissOverlayLock();
-    await _logEvent('EMERGENCY_MODE_ACTIVE', 'Restricted sandbox activated', trustScore);
+    await _logEvent(
+      'EMERGENCY_MODE_ACTIVE',
+      'Restricted sandbox activated',
+      trustScore,
+    );
     await _syncNativeBridge();
     notifyListeners();
   }
@@ -532,7 +642,11 @@ class SessionGuard extends ChangeNotifier {
   Future<void> endTrustedGuestSession() async {
     _guestTimer?.cancel();
     _guestExpiresAt = null;
-    await _logEvent('TRUSTED_GUEST_ENDED', 'Guest session ended; owner lock engaged', trustScore);
+    await _logEvent(
+      'TRUSTED_GUEST_ENDED',
+      'Guest session ended; owner lock engaged',
+      trustScore,
+    );
     _triggerStepUpLock(reason: 'Guest session ended');
     notifyListeners();
   }
@@ -570,7 +684,10 @@ class SessionGuard extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleEmergencyWhitelist(InstalledAppInfo app, bool whitelisted) async {
+  Future<void> toggleEmergencyWhitelist(
+    InstalledAppInfo app,
+    bool whitelisted,
+  ) async {
     final existing = _guardedRules[app.packageName];
     final updated = (existing ??
             GuardedAppRule(
@@ -607,7 +724,8 @@ class SessionGuard extends ChangeNotifier {
     final res = mlEngine.evaluate(vec);
     _lastInference = res;
     _lastRealVector = vec;
-    if (res.smoothedScorePercent >= driftFloorThreshold && _state == SessionState.ownerActive) {
+    if (res.smoothedScorePercent >= driftFloorThreshold &&
+        _state == SessionState.ownerActive) {
       if (res.smoothedScorePercent < ownerTrustThreshold) {
         _state = SessionState.driftWarning;
       }
@@ -660,13 +778,15 @@ class SessionGuard extends ChangeNotifier {
   }
 
   Future<void> _persistOwnerCentroidQuietly() async {
-    await database.saveOwnerProfile(OwnerBehavioralProfile(
-      centroid: mlEngine.ownerCentroid,
-      stdDev: mlEngine.ownerStdDev,
-      sampleCount: 30,
-      continualUpdates: mlEngine.continualUpdatesCount,
-      calibrationMode: 'adaptive',
-    ));
+    await database.saveOwnerProfile(
+      OwnerBehavioralProfile(
+        centroid: mlEngine.ownerCentroid,
+        stdDev: mlEngine.ownerStdDev,
+        sampleCount: 30,
+        continualUpdates: mlEngine.continualUpdatesCount,
+        calibrationMode: 'adaptive',
+      ),
+    );
   }
 
   Future<void> _logEvent(String type, String detail, double score) async {

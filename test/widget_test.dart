@@ -9,7 +9,10 @@ import 'package:aegis_pulse/core/storage/encrypted_database.dart';
 import 'package:aegis_pulse/core/storage/secure_vault_storage.dart';
 import 'package:aegis_pulse/main.dart';
 
-Future<SessionGuard> _createInitializedGuard(WidgetTester tester, {bool enroll = false}) async {
+Future<SessionGuard> _createInitializedGuard(
+  WidgetTester tester, {
+  bool enroll = false,
+}) async {
   final guard = SessionGuard(
     secureStorage: SecureVaultStorage.inMemory(),
     database: EncryptedDatabase.inMemory(),
@@ -27,6 +30,15 @@ Future<SessionGuard> _createInitializedGuard(WidgetTester tester, {bool enroll =
     );
     if (enroll) {
       final dataset = BenchmarkDataset.fallback();
+      await guard.createLocalAccount(
+        displayName: 'Device Owner',
+        email: 'owner@example.com',
+        password: 'test-password-123',
+      );
+      await guard.loginLocalAccount(
+        email: 'owner@example.com',
+        password: 'test-password-123',
+      );
       await guard.completeOnboarding(
         masterPin: '1234',
         emergencyCode: '9999',
@@ -48,11 +60,16 @@ void main() {
     (WidgetTester tester) async {
       final guard = await _createInitializedGuard(tester, enroll: false);
 
-      await tester.pumpWidget(AegisPulseApp(sessionGuard: guard, autoInitialize: false));
+      await tester.pumpWidget(
+        AegisPulseApp(sessionGuard: guard, autoInitialize: false),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Your phone.\nYour identity.\nAlways protected.'), findsOneWidget);
+      expect(
+        find.text('Your phone.\nYour identity.\nAlways protected.'),
+        findsOneWidget,
+      );
       expect(find.text('Create account'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -67,7 +84,9 @@ void main() {
     (WidgetTester tester) async {
       final guard = await _createInitializedGuard(tester, enroll: true);
 
-      await tester.pumpWidget(AegisPulseApp(sessionGuard: guard, autoInitialize: false));
+      await tester.pumpWidget(
+        AegisPulseApp(sessionGuard: guard, autoInitialize: false),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 

@@ -21,3 +21,5 @@ When enabled by the user to protect third-party apps (such as Banking/UPI or Mes
 
 ## 4. Local Encryption
 All enrolled behavioral centroids, audit logs, protected notes, and vault items are encrypted locally using **AES-256 SQLCipher** with keys protected by Android Keystore (`EncryptedSharedPreferences`). Master PIN, Emergency Code, and Trusted Person Key are stored solely as salted SHA-256 hashes.
+
+Account name and email, plus an **Argon2id password verifier**, are stored in Android encrypted secure storage. The password itself is never stored. A local account is tied to this device; there is no server-based password reset or account sync.

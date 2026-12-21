@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/security/session_guard.dart';
 import '../../core/theme/aegis_theme.dart';
 
 class WelcomeScreen extends StatelessWidget {
@@ -131,6 +133,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -141,12 +145,37 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
-  void _createAccount() {
+  Future<void> _createAccount() async {
     if (!_formKey.currentState!.validate()) return;
-    final email = _emailController.text.trim();
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => LoginScreen(initialEmail: email)),
-    );
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final created = await context.read<SessionGuard>().createLocalAccount(
+            displayName: _nameController.text.trim(),
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
+      if (!mounted) return;
+      if (!created) {
+        setState(
+          () => _errorMessage =
+              'An account already exists on this phone. Log in instead.',
+        );
+        return;
+      }
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _errorMessage = 'Account setup failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -177,6 +206,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   height: 1.45,
                 ),
               ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 16),
+                _AuthError(message: _errorMessage!),
+              ],
               const SizedBox(height: 28),
               TextFormField(
                 controller: _nameController,
@@ -218,9 +251,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   labelText: 'Password',
                   prefixIcon: const Icon(Icons.key_outlined),
                   suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Show password'
-                        : 'Hide password',
+                    tooltip:
+                        _obscurePassword ? 'Show password' : 'Hide password',
                     onPressed: () =>
                         setState(() => _obscurePassword = !_obscurePassword),
                     icon: Icon(
@@ -265,16 +297,31 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _createAccount,
+                  onPressed: _isSubmitting ? null : _createAccount,
                   style: FilledButton.styleFrom(
                     backgroundColor: AegisColors.cyan,
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
-                  child: const Text(
-                    'Create account',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
+                  child: _isSubmitting
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'Create account',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Your account is stored securely on this phone. There is no online password recovery.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AegisColors.textSecondary,
+                  fontSize: 12,
+                  height: 1.4,
                 ),
               ),
               const SizedBox(height: 14),
@@ -310,6 +357,8 @@ class _LoginScreenState extends State<LoginScreen> {
   late final TextEditingController _emailController;
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -324,17 +373,45 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Login is ready for the next authentication step.'),
-      ),
-    );
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await context.read<SessionGuard>().loginLocalAccount(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
+      if (!mounted) return;
+      switch (result) {
+        case LocalAccountLoginResult.success:
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        case LocalAccountLoginResult.invalidCredentials:
+          setState(() => _errorMessage = 'Email or password is incorrect.');
+        case LocalAccountLoginResult.temporarilyLocked:
+          setState(
+            () => _errorMessage =
+                'Too many attempts. Wait 30 seconds and try again.',
+          );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _errorMessage = 'Login could not be completed. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final hasAccount = context.watch<SessionGuard>().hasLocalAccount;
     return Scaffold(
       appBar: AppBar(
         leading: const BackButton(),
@@ -375,6 +452,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   height: 1.45,
                 ),
               ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 16),
+                _AuthError(message: _errorMessage!),
+              ],
               const SizedBox(height: 28),
               TextFormField(
                 controller: _emailController,
@@ -398,9 +479,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   labelText: 'Password',
                   prefixIcon: const Icon(Icons.key_outlined),
                   suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Show password'
-                        : 'Hide password',
+                    tooltip:
+                        _obscurePassword ? 'Show password' : 'Hide password',
                     onPressed: () =>
                         setState(() => _obscurePassword = !_obscurePassword),
                     icon: Icon(
@@ -418,32 +498,61 @@ class _LoginScreenState extends State<LoginScreen> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _submit,
+                  onPressed: _isSubmitting ? null : _submit,
                   style: FilledButton.styleFrom(
                     backgroundColor: AegisColors.cyan,
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
-                  child: const Text(
-                    'Log in',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
+                  child: _isSubmitting
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'Log in',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Center(
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pushReplacement(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const RegistrationScreen(),
+              if (!hasAccount) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).pushReplacement(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const RegistrationScreen(),
+                      ),
                     ),
+                    child: const Text('New to AegisPulse? Create an account'),
                   ),
-                  child: const Text('New to AegisPulse? Create an account'),
                 ),
-              ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AuthError extends StatelessWidget {
+  final String message;
+
+  const _AuthError({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AegisColors.crimson.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AegisColors.crimson.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        message,
+        style: const TextStyle(color: AegisColors.crimson, fontSize: 13),
       ),
     );
   }
@@ -508,9 +617,8 @@ class _FlowProgress extends StatelessWidget {
                       ? AegisColors.cyan.withValues(alpha: 0.16)
                       : AegisColors.surface,
                   border: Border.all(
-                    color: i <= activeStep
-                        ? AegisColors.cyan
-                        : AegisColors.border,
+                    color:
+                        i <= activeStep ? AegisColors.cyan : AegisColors.border,
                   ),
                 ),
                 child: Text(

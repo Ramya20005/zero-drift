@@ -65,10 +65,16 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
 
   double get _calibrationProgress {
     if (_calibrationMode != 'Viva Fast Demo (2 Min)') return 1.0;
-    final typingProgress = (_calibrationTypingCtrl.text.length / 45.0).clamp(0.0, 1.0);
+    final typingProgress = (_calibrationTypingCtrl.text.length / 45.0).clamp(
+      0.0,
+      1.0,
+    );
     final tapProgress = (_tapCount / 6.0).clamp(0.0, 1.0);
     final swipeProgress = (_swipeCount / 4.0).clamp(0.0, 1.0);
-    return ((typingProgress + tapProgress + swipeProgress) / 3.0).clamp(0.0, 1.0);
+    return ((typingProgress + tapProgress + swipeProgress) / 3.0).clamp(
+      0.0,
+      1.0,
+    );
   }
 
   void _nextStep() {
@@ -76,7 +82,9 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
     if (_step == 0) {
       final pin = _pinCtrl.text.trim();
       if (pin.length < 4) {
-        setState(() => _validationError = 'Master PIN must be at least 4 digits.');
+        setState(
+          () => _validationError = 'Master PIN must be at least 4 digits.',
+        );
         return;
       }
       if (pin != _pinConfirmCtrl.text.trim()) {
@@ -86,13 +94,17 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
     } else if (_step == 1) {
       final eCode = _emergencyCodeCtrl.text.trim();
       if (eCode.isNotEmpty && eCode == _pinCtrl.text.trim()) {
-        setState(() => _validationError = 'Emergency Code must differ from Master PIN.');
+        setState(
+          () =>
+              _validationError = 'Emergency Code must differ from Master PIN.',
+        );
         return;
       }
     } else if (_step == 2) {
       final tKey = _trustedKeyCtrl.text.trim();
       if (tKey.isNotEmpty &&
-          (tKey == _pinCtrl.text.trim() || tKey == _emergencyCodeCtrl.text.trim())) {
+          (tKey == _pinCtrl.text.trim() ||
+              tKey == _emergencyCodeCtrl.text.trim())) {
         setState(() => _validationError = 'Trusted Key must be unique.');
         return;
       }
@@ -111,7 +123,7 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
       calibrationWindows: _capturedWindows,
       calibrationMode: _calibrationMode,
       medicalProfile: EmergencyMedicalProfile(
-        fullName: 'Device Owner',
+        fullName: guard.localAccountName ?? 'Device Owner',
         bloodGroup: _bloodGroupCtrl.text.trim(),
         allergies: _allergyCtrl.text.trim(),
         emergencyContactName: _iceNameCtrl.text.trim(),
@@ -159,7 +171,10 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                 const SizedBox(height: 12),
                 Text(
                   _validationError,
-                  style: const TextStyle(color: AegisColors.crimson, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    color: AegisColors.crimson,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
               const SizedBox(height: 24),
@@ -181,7 +196,8 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                     child: FilledButton(
                       onPressed: _step < 3
                           ? _nextStep
-                          : (_calibrationProgress >= 0.99 || _calibrationMode != 'Viva Fast Demo (2 Min)')
+                          : (_calibrationProgress >= 0.99 ||
+                                  _calibrationMode != 'Viva Fast Demo (2 Min)')
                               ? () => _finishEnrollment(guard)
                               : null,
                       style: FilledButton.styleFrom(
@@ -239,7 +255,9 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
           value: _biometricsEnabled,
           onChanged: (v) => setState(() => _biometricsEnabled = v),
           title: const Text('Enable Device Fingerprint / Face Unlock'),
-          subtitle: const Text('Allows fast step-up recovery & drift adaptation'),
+          subtitle: const Text(
+            'Allows fast step-up recovery & drift adaptation',
+          ),
           contentPadding: EdgeInsets.zero,
         ),
       ],
@@ -279,7 +297,9 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
               flex: 2,
               child: TextField(
                 controller: _allergyCtrl,
-                decoration: const InputDecoration(labelText: 'Allergies / Notes'),
+                decoration: const InputDecoration(
+                  labelText: 'Allergies / Notes',
+                ),
               ),
             ),
           ],
@@ -287,13 +307,17 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
         const SizedBox(height: 14),
         TextField(
           controller: _iceNameCtrl,
-          decoration: const InputDecoration(labelText: 'Emergency Contact Name'),
+          decoration: const InputDecoration(
+            labelText: 'Emergency Contact Name',
+          ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _icePhoneCtrl,
           keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Emergency Contact Phone'),
+          decoration: const InputDecoration(
+            labelText: 'Emergency Contact Phone',
+          ),
         ),
       ],
     );
@@ -316,10 +340,15 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
         TextField(
           controller: _trustedKeyCtrl,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Trusted Person Secret Key'),
+          decoration: const InputDecoration(
+            labelText: 'Trusted Person Secret Key',
+          ),
         ),
         const SizedBox(height: 18),
-        const Text('Default Guest Session Timeout', style: TextStyle(fontWeight: FontWeight.w600)),
+        const Text(
+          'Default Guest Session Timeout',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 10,
@@ -377,10 +406,16 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Calibration Progress', style: TextStyle(fontWeight: FontWeight.w700)),
+                      const Text(
+                        'Calibration Progress',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                       Text(
                         '${(_calibrationProgress * 100).toStringAsFixed(0)}% • ${_capturedWindows.length} windows',
-                        style: const TextStyle(color: AegisColors.cyan, fontSize: 12),
+                        style: const TextStyle(
+                          color: AegisColors.cyan,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -393,25 +428,33 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                   const SizedBox(height: 14),
                   const Text(
                     '1. Type naturally below (45+ chars) to capture dwell & flight rhythm:',
-                    style: TextStyle(fontSize: 12, color: AegisColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AegisColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _calibrationTypingCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(
-                      hintText: 'AegisPulse protects my device continuously without cloud tracking...',
+                      hintText:
+                          'AegisPulse protects my device continuously without cloud tracking...',
                     ),
                     onChanged: (txt) {
                       guard.telemetryCollector.trackTextLengthDelta(txt.length);
-                      if (txt.length % 12 == 0) _captureWindowFromCollector(guard);
+                      if (txt.length % 12 == 0)
+                        _captureWindowFromCollector(guard);
                       setState(() {});
                     },
                   ),
                   const SizedBox(height: 14),
                   const Text(
                     '2. Tap targets (6 taps) to measure tap duration & touch area:',
-                    style: TextStyle(fontSize: 12, color: AegisColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AegisColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -436,7 +479,10 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                   const SizedBox(height: 14),
                   const Text(
                     '3. Swipe horizontally inside this pad (4 swipes):',
-                    style: TextStyle(fontSize: 12, color: AegisColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AegisColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   GestureDetector(
@@ -452,7 +498,9 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                         color: AegisColors.background,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: _swipeCount >= 4 ? AegisColors.emerald : AegisColors.cyan,
+                          color: _swipeCount >= 4
+                              ? AegisColors.emerald
+                              : AegisColors.cyan,
                         ),
                       ),
                       child: Text(
@@ -461,7 +509,9 @@ class _OnboardingWizardScreenState extends State<OnboardingWizardScreen> {
                             : 'Swipe Left / Right Here ($_swipeCount/4)',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: _swipeCount >= 4 ? AegisColors.emerald : AegisColors.textPrimary,
+                          color: _swipeCount >= 4
+                              ? AegisColors.emerald
+                              : AegisColors.textPrimary,
                         ),
                       ),
                     ),
