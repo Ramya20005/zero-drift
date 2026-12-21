@@ -43,7 +43,7 @@ Future<SessionGuard> _createInitializedGuard(WidgetTester tester, {bool enroll =
 
 void main() {
   testWidgets(
-    'AegisPulse shows enrollment wizard when unenrolled',
+    'AegisPulse shows welcome screen when unenrolled',
     timeout: const Timeout(Duration(seconds: 30)),
     (WidgetTester tester) async {
       final guard = await _createInitializedGuard(tester, enroll: false);
@@ -52,8 +52,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('AegisPulse Enrollment'), findsOneWidget);
-      expect(find.text('Master Identity & Biometrics'), findsOneWidget);
+      expect(find.text('Your phone.\nYour identity.\nAlways protected.'), findsOneWidget);
+      expect(find.text('Create account'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
