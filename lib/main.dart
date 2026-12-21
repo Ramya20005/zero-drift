@@ -9,10 +9,10 @@ import 'core/storage/encrypted_database.dart';
 import 'core/storage/secure_vault_storage.dart';
 import 'core/theme/aegis_theme.dart';
 import 'features/app_guard/app_guard_screen.dart';
+import 'features/onboarding/auth_entry_screens.dart';
 import 'features/common/live_ai_hud.dart';
 import 'features/emergency/emergency_sandbox_screen.dart';
 import 'features/lock/step_up_lock_overlay.dart';
-import 'features/onboarding/onboarding_wizard_screen.dart';
 import 'features/shield/shield_dashboard_screen.dart';
 import 'features/viva_lab/viva_lab_screen.dart';
 import 'features/workspace/protected_workspace_screen.dart';
@@ -78,7 +78,7 @@ class _AegisRootRouter extends StatelessWidget {
 
     Widget activeScreen;
     if (guard.state == SessionState.unenrolled) {
-      activeScreen = const OnboardingWizardScreen();
+      activeScreen = const WelcomeScreen();
     } else if (guard.isEmergencyMode) {
       activeScreen = const EmergencySandboxScreen();
     } else {
@@ -88,10 +88,7 @@ class _AegisRootRouter extends StatelessWidget {
     return AegisTelemetryScope(
       collector: guard.telemetryCollector,
       child: Stack(
-        children: [
-          activeScreen,
-          if (guard.isLocked) const StepUpLockOverlay(),
-        ],
+        children: [activeScreen, if (guard.isLocked) const StepUpLockOverlay()],
       ),
     );
   }
